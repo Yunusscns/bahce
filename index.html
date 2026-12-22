@@ -52,6 +52,9 @@ label { display:block; font-size:16px; }
 textarea { display:block; width:100%; margin-top:6px; padding:12px 14px; border:1px solid #ffffff40; border-radius:16px; background:#0006; resize:none; font-size:17px; }
 .row { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:12px; }
 .quiet { padding:0 6px; text-decoration:underline; text-underline-offset:4px; }
+#lock { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:28px; text-align:center; }
+#lock p { margin:0; font-size:20px; text-wrap:balance; } #lock #lockMsg { font-size:16px; min-height:1.5em; }
+#lock input { display:block; width:240px; margin-top:8px; padding:12px 16px; font:inherit; font-size:17px; color:inherit; text-align:center; border:1px solid #ffffff40; border-radius:99px; background:#0006; }
 #toast { position:fixed; top:calc(env(safe-area-inset-top) + 76px); left:16px; right:16px; margin:auto; max-width:24em; padding:12px 18px; border-radius:16px; background:var(--ink); color:#1b080c; text-align:center; }
 #msg { margin:8px 0 0; font-size:15px; min-height:1.5em; }
 @media (max-height:640px) { #verse { font-size:17px; } }
@@ -69,6 +72,12 @@ textarea { display:block; width:100%; margin-top:6px; padding:12px 14px; border:
     <button class="ar" id="next" aria-label="Sonraki çiçek"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
   </div>
 </div>
+<form id="lock" hidden>
+  <p>Bu bahçe kilitli.<br>Sana gelen çiçeğin linkine dokunarak açabilirsin.</p>
+  <label for="key">Bahçe seninse kodunu yaz<input id="key" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"></label>
+  <button class="main">Aç</button>
+  <p id="lockMsg" role="status"></p>
+</form>
 <p id="toast" role="status" hidden>Link kopyalandı. Mesaj olarak yapıştırıp gönder.</p>
 <form id="sheet" hidden>
   <div id="kinds" role="group" aria-label="Çiçek seç"></div>
@@ -432,7 +441,8 @@ $("gl").onpointerup = $("gl").onpointercancel = () => { drag = null; };
 
 /* ── Ekran ── */
 let tab = "poem", at = { poem:0, note:0 }, notes = [], me = null, col = null, state = "wait", swap, shown = null, pick = "buket", armed;
-const list = () => tab === "poem" ? KEYS.map(k => ({ k })) : notes;
+let guest = null;   // linkle gelen kişi: sadece bu çiçeği görür
+const list = () => guest ? [guest] : tab === "poem" ? KEYS.map(k => ({ k })) : notes;
 const keep = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const day = t => new Date(t).toLocaleDateString("tr-TR", { day:"numeric", month:"long", year:"numeric" });
 
@@ -474,7 +484,7 @@ $("sheet").onsubmit = async e => {
   let sent = false;
   if (navigator.share) { try { await navigator.share({ title: "Sana bir çiçek var", url }); sent = true; } catch (err) { if (err.name === "AbortError") return; } }
   if (!sent) { try { await navigator.clipboard.writeText(url); } catch { $("msg").textContent = "Bu linki kopyala: " + url; $("msg").style.overflowWrap = "anywhere"; return; } }
-  notes.unshift({ id, k: pick, n, by: me, t }); save();
+  if (!guest) { notes.unshift({ id, k: pick, n, by: me, t }); save(); }
   $("note").value = ""; keep.set("taslak", ""); tab = "note"; at.note = 0; shut();
   if (!sent) { $("toast").hidden = false; setTimeout(() => { $("toast").hidden = true; }, 5000); }
 };
@@ -495,19 +505,33 @@ function decode(h) {
   } catch { return null; }
 }
 const save = () => keep.set("notlar", JSON.stringify(notes.slice(0, 200)));
-function boot() {
+const KILIT = "c15d0211aaac832f17f76d3637113cbb4c1f308303eef3e2daae45d3394f5b83";   // sahibin kodunun özeti, kodun kendisi burada yok
+async function opens(code) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("bahce:" + code));
+  return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("") === KILIT;
+}
+function lock(on) { $("lock").hidden = !on; $("foot").hidden = $("tabs").hidden = on; $("gl").style.pointerEvents = on ? "none" : ""; }
+async function boot() {
   me = "ben"; state = "on";
   try { notes = JSON.parse(keep.get("notlar") || "[]").filter(x => x && Object.hasOwn(F, x.k) && typeof x.n === "string"); } catch { notes = []; }
-  const g = decode(location.hash.slice(1));
-  if (g) {
+  const g = decode(location.hash.slice(1)), code = keep.get("kod"), owner = !!code && await opens(code).catch(() => false);
+  if (!owner) {
+    if (!g) { lock(true); return; }
+    guest = g; tab = "note"; at.note = 0; $("tabs").style.display = "none"; $("kinds").hidden = true; $("open").textContent = "Karşılık yaz";
+  } else if (g) {
     if (!notes.some(x => x.id === g.id)) { notes.push(g); notes.sort((a, b) => b.t - a.t); save(); }
     tab = "note"; at.note = notes.findIndex(x => x.id === g.id);
   }
+  go();
 }
+$("lock").onsubmit = async e => {
+  e.preventDefault(); const c = $("key").value.trim().toLowerCase();
+  if (!c || !await opens(c).catch(() => false)) { $("lockMsg").textContent = "Kod yanlış, tekrar dene."; return; }
+  keep.set("kod", c); $("key").value = ""; lock(false); go();
+};
 addEventListener("hashchange", () => location.reload());
 if (ok) setup();
-boot(); go();
-window.bahce = { boot, go, show, step, ff: s => { born = performance.now() - s * 1000; } };
+boot();
 }
 </script>
 </body>
