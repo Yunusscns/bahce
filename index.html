@@ -33,7 +33,7 @@ button { cursor:pointer; border:0; background:none; min-height:44px; }
 #foot button { pointer-events:auto; }
 #cap { transition:opacity .45s; }
 #cap.out { opacity:0; }
-#verse { margin:0 auto; max-width:30em; font-size:clamp(19px,5.3vw,25px); line-height:1.42; white-space:pre-line; overflow-wrap:anywhere; max-height:34dvh; overflow:auto; pointer-events:auto; }
+#verse { margin:0 auto; max-width:30em; font-size:clamp(19px,5.3vw,25px); line-height:1.42; white-space:pre-line; overflow-wrap:anywhere; max-height:34dvh; overflow:auto; padding-bottom:4px; pointer-events:auto; }
 #verse.long { font-size:17px; }
 #by { margin:8px 0 0; opacity:.75; font-size:16px; }
 #undo { font-size:15px; text-decoration:underline; text-underline-offset:4px; opacity:.8; }
@@ -162,6 +162,7 @@ const F = {
       for (let j = 0; j < 6; j++) g.add({ base, axis, az: j / 6 * TAU, c0:3, c1:34, k0:4, k1:128, len:1.3, wid:.088, e:.95, p:.75, cup:.7, ruf:.55, d, nt:24, a:"#8f0617", b:"#ff2f3f" });
       g.stamens(6, { base, axis, az:.4, c0:2, c1:20, k1:34, len:1.62, wid:.009, d: d + .25, nt:22, a:"#c81226", b:"#ff7a70" });
     } } },
+  yuzuk: { ad:"Yüzüklü gül", glow:"#ff2850", tilt:46, y:-.5, ring:1, make(g) { F.gul.make(g); } },
   gul: { ad:"Gül", glow:"#ff2850", tilt:46, y:-.3, make(g) {
     const n = 38;
     for (let i = 0; i < n; i++) { const f = i / (n - 1);
@@ -216,6 +217,7 @@ function sepals(g) { g.ring(5, .3, { c0:20, c1:112, k1:30, len:.6, wid:.11, a:"#
 
 const POEMS = {
   buket: "Aşkın aldı benden beni\nBana seni gerek seni\nBen yanarım dün ü günü\nBana seni gerek seni",
+  yuzuk: "Severim ben seni candan içeri\nYolum vardır bu erkândan içeri\nBeni bende demen bende değilim\nBir ben vardır bende benden içeri",
   orumcek: "Aşkın şarabından içem\nMecnun olup dağa düşem\nSensin dünü gün endişem\nBana seni gerek seni",
   gul: "Ben yürürüm yâne yâne\nAşk boyadı beni kane\nNe âkilem ne divane\nGel gör beni aşk neyledi",
   lale: "Gelin tanış olalım\nİşi kolay kılalım\nSevelim sevilelim\nDünya kimseye kalmaz",
@@ -287,6 +289,45 @@ const STEM = `
 uniform vec3 uCA,uCB; varying vec3 vN, vP, cA_, cB_; varying vec2 vST; varying float vY;
 void main(){ vec4 m = modelViewMatrix*vec4(position,1.); vN = normalMatrix*normal; vP = m.xyz; vST = vec2(0.,.35+uv.x*.65); cA_=uCA; cB_=uCB; vY=(modelMatrix*vec4(position,1.)).y; gl_Position = projectionMatrix*m; }`;
 
+/* ── Yüzük: altın halka, tırnaklar, kesme taş ve parıltı ── */
+let ringObj = null;
+function ring() {
+  if (ringObj) return ringObj;
+  const V = `varying vec3 n, p; void main(){ vec4 m = modelViewMatrix*vec4(position,1.); n = normalMatrix*normal; p = m.xyz; gl_Position = projectionMatrix*m; }`;
+  const gold = new THREE.ShaderMaterial({ uniforms:{ uGlow:{ value:glow } }, vertexShader:V, fragmentShader:`precision highp float; varying vec3 n, p; uniform vec3 uGlow;
+    void main(){ vec3 N = normalize(n), v = normalize(-p), R = reflect(-v,N);
+      float a = smoothstep(-.35,.75,R.y), b = smoothstep(.55,.8,R.y)*smoothstep(-.6,.2,R.x), c = smoothstep(.25,.0,abs(R.y+.25))*.35;
+      vec3 k = mix(vec3(.24,.1,.02), vec3(1.,.68,.24), a) + vec3(1.,.9,.66)*(b*.75+c) + uGlow*.22*pow(1.-max(dot(N,v),0.),2.);
+      gl_FragColor = vec4(k,1.); }` });
+  const gem = new THREE.ShaderMaterial({ side:THREE.DoubleSide, uniforms:{ uGlow:{ value:glow } }, vertexShader:V, fragmentShader:`precision highp float; varying vec3 n, p; uniform vec3 uGlow;
+    float e(vec3 d){ return pow(.5+.5*sin(dot(d,vec3(9.,13.,7.))+sin(d.x*11.)*1.5),5.)*1.5 + smoothstep(.45,.95,d.y)*.5; }
+    void main(){ vec3 N = normalize(n), v = normalize(-p); if (dot(N,v)<0.) N = -N;
+      vec3 R = reflect(-v,N); float f = .1+.9*pow(1.-max(dot(N,v),0.),4.);
+      vec3 q = vec3(e(refract(-v,N,.44)), e(refract(-v,N,.42)), e(refract(-v,N,.40)));
+      vec3 c = vec3(.3,.36,.45) + q*vec3(.95,1.,1.1) + e(R)*f + uGlow*.1;
+      gl_FragColor = vec4(c,1.); }` });
+  const G = new THREE.Group(), add = (g, m, y = 0) => { const o = new THREE.Mesh(g, m); o.position.y = y; G.add(o); return o; };
+  add(new THREE.TorusGeometry(.42, .042, 20, 110), gold);
+  const pts = [[0, -.62], [.5, -.3], [1, 0], [1, .06], [.8, .22], [.56, .34], [0, .34]].map(q => new THREE.Vector2(q[0] * .2, q[1] * .2));
+  const cut = new THREE.LatheGeometry(pts, 12).toNonIndexed(); cut.computeVertexNormals();
+  add(cut, gem, .6);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .26, at = (r, y) => new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([at(.02, .44), at(.13, .51), at(.2, .6), at(.18, .635)]), 14, .014, 8), gold); }
+  const small = new THREE.LatheGeometry(pts.map(q => q.clone().multiplyScalar(.3)), 8).toNonIndexed(); small.computeVertexNormals();
+  for (const s of [-1, 1]) for (let i = 1; i < 6; i++) { const a = Math.PI / 2 + s * (.2 + i * .17), o = add(small, gem); o.position.set(Math.cos(a) * .458, Math.sin(a) * .458, 0); o.rotation.z = a - Math.PI / 2; }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute([.1, .68, .1, -.13, .62, .12, .02, .56, .18, -.3, .36, .06, .3, .37, .06], 3)); sg.setAttribute("ph", new THREE.Float32BufferAttribute([0, .37, .7, .2, .55], 1));
+  const star = new THREE.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false, blending:THREE.AdditiveBlending, uniforms:{ uT:{ value:0 }, uS:{ value:1 }, uA:{ value:0 } },
+    vertexShader:`attribute float ph; uniform float uT,uS,uA; varying float a; void main(){ a = uA*pow(max(sin(uT*1.5+ph*6.283),0.),7.); vec4 m = modelViewMatrix*vec4(position,1.); gl_PointSize = uS*(position.y > .5 ? 74. : 34.)*(.4+.6*a)*10./-m.z; gl_Position = projectionMatrix*m; }`,
+    fragmentShader:`precision mediump float; varying float a; void main(){ vec2 q = abs(gl_PointCoord-.5)*2.; float d = length(q), s = max(0.,1.-d); float c = s*s*(.018/(q.x+.018)+.018/(q.y+.018)) + pow(s,9.); gl_FragColor = vec4(vec3(1.,.96,.9), a*c); }` });
+  const sp = new THREE.Points(sg, star); sp.frustumCulled = false; sp.renderOrder = 5; G.add(sp);
+  ringObj = { G, set(age) {
+    const q = calm ? 1 : Math.max(0, Math.min(1, (age - 3.1) / 2.4)), e = 1 - (1 - q) ** 3;
+    G.visible = q > 0; G.position.set(0, mix(-.25, .5, e), mix(.3, .62, e) ); G.scale.setScalar(mix(.35, 1.12, e));
+    G.rotation.y = calm ? .4 : Math.sin(T * .7) * .75 + (1 - e) * 5; G.rotation.x = .1;
+    star.uniforms.uT.value = calm ? 1.05 : T; star.uniforms.uA.value = q; star.uniforms.uS.value = R.getPixelRatio(); } };
+  return ringObj;
+}
+
 /* ── Sahne ── */
 let ok = true, R, scene, cam, T = 0;
 try { R = new THREE.WebGLRenderer({ canvas: $("gl"), antialias:true, powerPreference:"high-performance" }); } catch { ok = false; }
@@ -356,7 +397,7 @@ function show(k) {
   if (!ok) return;
   if (cur) { cur.all.forEach(f => { stage.remove(f.grp); f.drop(); }); fall.forEach(m => scene.remove(m)); if (fall[0]) { fall[0].geometry.dispose(); fall[0].material.dispose(); } }
   glowTo.set(F[k].glow); document.documentElement.style.setProperty("--glow", F[k].glow);
-  const hero = flower(k, 1), all = [hero]; hero.y0 = 0;
+  const hero = flower(k, 1), all = [hero]; hero.y0 = 0; if (F[k].ring) hero.grp.add(ring().G);
   if (!F[k].bq) for (const [x, y, z, s, dim, r] of [[-2.5, -.5, -5, .95, .3, .7], [2.7, -.1, -6.2, 1, .24, -.6], [-1.1, .9, -8.5, .9, .15, .3], [1.5, -1.2, -3.6, .7, .34, -.9]]) {
     const f = flower(k, dim); f.y0 = y; f.grp.position.set(x, y, z); f.grp.scale.setScalar(s); f.grp.rotation.y = r; f.late = .5 + Math.abs(x) * .2; all.push(f);
   }
@@ -370,13 +411,14 @@ function show(k) {
 let was = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(.05, (now - was) / 1000); was = now; if (document.hidden) return;
+  const dt = Math.min(.05, (now - was) / 1000); if (!was) born = now; else if (now - was > 1000) born += now - was; was = now; if (document.hidden) return;
   if (!calm) T += dt;
   glow.lerp(glowTo, 1 - Math.exp(-dt * 3)); bg.material.uniforms.uT.value = dust.material.uniforms.uT.value = T;
   if (cur) {
     const age = (now - born) / 1000;
     if (!drag) { spin += vel; vel *= .95; }
     cur.all.forEach((f, i) => { f.set(Math.max(0, age - (f.late || 0)));
+      if (!i && F[cur.k].ring) ring().set(age);
       if (!i) f.grp.rotation.y = spin + (calm ? 0 : Math.sin(T * .35) * .3 + (1 - Math.min(1, age / 5)) ** 2 * -1.3);
       f.grp.rotation.z = calm ? 0 : Math.sin(T * .6 + i) * .022; });
     fall.forEach(m => { const q = (age - 4 - m.u.o); m.visible = q > 0; if (q <= 0) return; const y = 2.6 - (q * m.u.v) % 6;
